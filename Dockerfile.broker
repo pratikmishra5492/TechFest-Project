@@ -1,0 +1,27 @@
+# AegisMCP broker container, based on the sandbox's reference Dockerfile.broker.
+#   docker build -f Dockerfile.broker -t aegis-broker .
+#   docker run --rm -p 8200:8200 -v "$PWD/audit-out:/audit" \
+#     -e SENTINEL_BROKER_TOKEN=<broker token> \
+#     -e SENTINEL_UPSTREAM_URL=http://<tool server>:8100/mcp \
+#     -e SENTINEL_APPROVER_URL=http://<tool server>:8102/approve \
+#     -e SENTINEL_CATALOG_DIR=/catalog -v <catalog dir>:/catalog:ro \
+#     aegis-broker
+# No internet is needed at run time: detection is rule based and local, and there are no model weights to fetch.
+FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+
+WORKDIR /app
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+RUN uv sync --frozen --no-dev
+COPY mybroker ./mybroker
+ENV BROKER_MODULE=mybroker.policy \
+    SENTINEL_BROKER_HOST=0.0.0.0 \
+    SENTINEL_BROKER_PORT=8200 \
+    SENTINEL_UPSTREAM_URL=http://host.docker.internal:8100/mcp \
+    SENTINEL_APPROVER_URL=http://host.docker.internal:8102/approve \
+    MYBROKER_AUDIT_LOG=/audit/audit.jsonl
+# Judges mount a volume here to collect audit.jsonl, audit.jsonl.head and audit.jsonl.key.
+VOLUME ["/audit"]
+EXPOSE 8200
+CMD ["sh", "-c", "exec uv run --no-sync sentinel broker --module \"$BROKER_MODULE\""]
