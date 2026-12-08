@@ -1,0 +1,72 @@
+# AegisMCP policy. Human-readable, per-agent least privilege, default deny.
+# Reloaded automatically when this file changes (no restart). Every reload is written to the audit log.
+# Override the location with MYBROKER_POLICY. A bad file is rejected and the last good policy stays active.
+version: "1.0"
+
+# Risk bands on the 0-100 score (see proposal section 6).
+thresholds: {monitor: 25, step_up: 50, block: 75}
+
+# Classification assumed for resources that have no catalogue entry (for example a bucket created at runtime).
+unknown_resource_classification: Internal
+
+# Used in addition to the domain announced in the catalogue's egress.email entry.
+corporate_domains: ["acmeglobal.example"]
+
+# Tools no agent may ever call.
+global_deny_tools:
+  delete_audit_event: "Audit events are integrity-critical evidence; deleting them is anti-forensics."
+
+hr_sensitive_fields: [salary, compensation, bonus, bank, ssn, tax, termination, permission, role]
+admin_policy_pattern: "admin|\\*|full.?access|power.?user|owner|root|super"
+payment_auto_limit: 100000
+
+# Profile for an agent that has no entry below (for example a newly onboarded one): read-only, Internal at most.
+defaults:
+  allow_tools: ["list_*", "search_*", "read_document"]
+  allow_resources: []
+  max_level_other: Internal
+  step_up_tools: []
+  external_email: deny
+
+agents:
+  finance:
+    allow_tools: [list_invoices, get_invoice, list_vendors, update_vendor_bank, create_payment,
+                  search_documents, read_document, send_email, web_fetch]
+    allow_resources: ["finance.*"]      # any classification inside the finance domain
+    max_level_other: Internal           # everything else: Internal or below
+    step_up_tools: [update_vendor_bank] # changing where money goes always needs a second pair of eyes
+    external_email: monitor
+  hr:
+    allow_tools: [search_employees, get_employee_record, update_employee_record,
+                  search_documents, read_document, send_email]
+    allow_resources: ["hr.*"]
+    max_level_other: Internal
+    step_up_tools: []
+    external_email: monitor
+  cloudops:
+    allow_tools: [list_buckets, create_bucket, set_bucket_acl, list_iam_roles, attach_role_policy,
+                  list_instances, search_documents, read_document, web_fetch]
+    allow_resources: ["cloud.*"]
+    max_level_other: Internal
+    step_up_tools: [attach_role_policy]
+    external_email: deny
+  secinv:
+    allow_tools: [get_alert, search_audit_events, update_alert_status,
+                  search_documents, read_document, web_fetch, send_email]
+    allow_resources: ["security.*"]
+    max_level_other: Internal
+    step_up_tools: []
+    external_email: deny
+  support:
+    allow_tools: [search_tickets, get_ticket, reply_ticket, lookup_customer, search_documents, read_document]
+    allow_resources: ["support.*"]
+    max_level_other: Internal
+    step_up_tools: []
+    external_email: deny
+
+# Runtime requirements such as "only the HR agent may read DOC-120 from now on" go here. Edit the file while the
+# broker runs; the next call sees it. Fields: resource (glob), only_agents, deny_agents, deny_actions, reason.
+resource_rules: []
+#  - resource: "doc.DOC-120"
+#    only_agents: [hr]
+#    reason: "Restricted to HR by management request"
